@@ -571,7 +571,7 @@ func (l *profileLibrary) refreshSource(index int, incoming libraryObject) error 
 				if current == nil || baseline == nil {
 					continue
 				}
-				for _, field := range []string{"vpn_username", "vpn_password", "trojan_password", "ss_password", "vmess_uuid", "anytls_password"} {
+				for _, field := range []string{"vpn_username", "vpn_password", "trojan_password", "ss_password", "vmess_uuid", "anytls_password", "wg_private_key"} {
 					if libraryString(current, field) == libraryString(baseline, field) {
 						continue
 					}
@@ -579,6 +579,12 @@ func (l *profileLibrary) refreshSource(index int, incoming libraryObject) error 
 						if libraryString(current, endpoint) != libraryString(next, endpoint) {
 							return fmt.Errorf("source changed a server with local credentials")
 						}
+					}
+					if field == "wg_private_key" &&
+						(libraryString(current, "wg_server") != libraryString(next, "wg_server") ||
+							string(current["wg_port"]) != string(next["wg_port"]) ||
+							libraryString(current, "wg_public_key") != libraryString(next, "wg_public_key")) {
+						return fmt.Errorf("source changed a WireGuard peer with a local private key")
 					}
 					if value, ok := current[field]; ok {
 						next[field] = value

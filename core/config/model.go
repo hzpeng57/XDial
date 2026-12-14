@@ -17,6 +17,7 @@ const (
 	LineTypeVMess       LineType = "vmess"
 	LineTypeAnyTLS      LineType = "anytls"
 	LineTypeTailscale   LineType = "tailscale"
+	LineTypeWireGuard   LineType = "wireguard"
 )
 
 // Line 线路：流量从哪个通道出去
@@ -67,6 +68,18 @@ type Line struct {
 	AnyTLSIdleSessionCheckInterval int      `json:"anytls_idle_session_check_interval,omitempty"`
 	AnyTLSIdleSessionTimeout       int      `json:"anytls_idle_session_timeout,omitempty"`
 	AnyTLSMinIdleSession           int      `json:"anytls_min_idle_session,omitempty"`
+
+	// WireGuard uses one peer. The private key is a credential.
+	WGAddresses           []string `json:"wg_addresses,omitempty"`
+	WGPrivateKey          string   `json:"wg_private_key,omitempty"`
+	WGMTU                 int      `json:"wg_mtu,omitempty"`
+	WGServer              string   `json:"wg_server,omitempty"`
+	WGPort                int      `json:"wg_port,omitempty"`
+	WGPublicKey           string   `json:"wg_public_key,omitempty"`
+	WGAllowedIPs          []string `json:"wg_allowed_ips,omitempty"`
+	WGPersistentKeepalive int      `json:"wg_persistent_keepalive,omitempty"`
+	WGRemoteDNSResolve    bool     `json:"wg_remote_dns_resolve,omitempty"`
+	WGDNS                 []string `json:"wg_dns,omitempty"`
 
 	// Tailscale
 	//

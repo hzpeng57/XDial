@@ -1713,6 +1713,15 @@ func (l *Libbox) coldStart(
 			}
 		}
 	}
+	network := firstLineNetworkGeneration(networkGenerations)
+	var wireGuard wireGuardRuntimeOutbounds
+	if startErr == nil {
+		startErrorCode = ErrCodeConfig
+		configJSON, wireGuard, startErr = l.prepareWireGuardRuntimes(baseCtx, configJSON, runtimeGeneration, platform, network)
+		if startErr == nil && network != nil {
+			network.installWireGuard(wireGuard)
+		}
+	}
 	if startErr == nil && anyConnectConfig != nil {
 		startErrorCode = ErrCodeNetwork
 		config := *anyConnectConfig
@@ -1741,6 +1750,9 @@ func (l *Libbox) coldStart(
 
 	runtimeDiag := &runtimeDiagnostics{}
 	ctx := boxContext(baseCtx)
+	if len(wireGuard) != 0 {
+		ctx = service.ContextWith(ctx, wireGuard)
+	}
 	ctx = service.ContextWith[*runtimeDiagnostics](ctx, runtimeDiag)
 	if startErr == nil && capability != nil {
 		ctx = service.ContextWith[*anyConnectLineRuntime](
@@ -1768,6 +1780,9 @@ func (l *Libbox) coldStart(
 			ctx,
 			[]byte(configJSON),
 		)
+		if startErr == nil {
+			deferWireGuardDomainResolution(&options, wireGuard)
+		}
 		if startErr == nil && nativeFlowIngress && len(options.Inbounds) != 0 {
 			startErr = fmt.Errorf("native flow ingress requires a listener-free traffic configuration")
 		}
@@ -2361,6 +2376,11 @@ func (l *Libbox) prepareSwitchContext(
 	l.mu.Unlock()
 	defer l.switchPreparationUsers.Done()
 
+	network := firstLineNetworkGeneration(networkGenerations)
+	if network != nil {
+		l.lineRuntimes.observeWireGuardUnderlay(candidatePlatform, network.epoch)
+	}
+
 	var candidate *preparedBoxSwitch
 	var candidateAnyConnect *anyConnectRuntimeCapability
 	var candidateTailscale pooledTailscaleRuntime
@@ -2423,6 +2443,13 @@ func (l *Libbox) prepareSwitchContext(
 			}
 		}
 	}
+	var wireGuard wireGuardRuntimeOutbounds
+	if err == nil {
+		configJSON, wireGuard, err = l.prepareWireGuardRuntimes(baseCtx, configJSON, candidateLineRuntimeGeneration, candidatePlatform, network)
+		if err == nil && network != nil {
+			network.installWireGuard(wireGuard)
+		}
+	}
 	if err == nil && usesAnyConnect {
 		var factory func() (lineRuntimeCapability, error)
 		if targetAnyConnectConfig != nil {
@@ -2461,6 +2488,9 @@ func (l *Libbox) prepareSwitchContext(
 
 	candidateDiag := &runtimeDiagnostics{}
 	ctx := boxContext(baseCtx)
+	if len(wireGuard) != 0 {
+		ctx = service.ContextWith(ctx, wireGuard)
+	}
 	ctx = service.ContextWith[*runtimeDiagnostics](ctx, candidateDiag)
 	if usesAnyConnect && err == nil {
 		ctx = service.ContextWith[*anyConnectLineRuntime](
@@ -2489,6 +2519,9 @@ func (l *Libbox) prepareSwitchContext(
 			ctx,
 			[]byte(configJSON),
 		)
+		if err == nil {
+			deferWireGuardDomainResolution(&options, wireGuard)
+		}
 		if err != nil {
 			err = fmt.Errorf("parse switch sing-box config: %w", err)
 		}

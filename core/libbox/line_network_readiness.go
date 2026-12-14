@@ -95,6 +95,7 @@ type lineNetworkGeneration struct {
 	probes         map[string]*lineNetworkProbe
 	anyConnect     *anyConnectRuntimeCapability
 	tailscale      pooledTailscaleRuntime
+	wireGuard      wireGuardRuntimeOutbounds
 	structuralCode string
 	operationCode  string
 	operationID    uint64
@@ -167,6 +168,12 @@ func (g *lineNetworkGeneration) install(generation uint64, vpn *anyConnectRuntim
 			platform.mu.Unlock()
 		}
 	}
+}
+
+func (g *lineNetworkGeneration) installWireGuard(wireGuard wireGuardRuntimeOutbounds) {
+	g.mu.Lock()
+	g.wireGuard = wireGuard
+	g.mu.Unlock()
 }
 
 func (l *Libbox) decodeNetworkSession(sessionJSON, contextJSON string) (*transparentProxySession, *lineNetworkContext, *lineNetworkGeneration, error) {
@@ -441,6 +448,11 @@ func (g *lineNetworkGeneration) revisionFor(requirement lineNetworkRequirement) 
 			return platform.lineNetworkRevision()
 		}
 	}
+	if requirement.kind == string(config.LineTypeWireGuard) {
+		if runtime := g.wireGuard[requirement.tags[0]]; runtime != nil {
+			return runtime.platform.lineNetworkRevision()
+		}
+	}
 	return g.generation
 }
 
@@ -543,6 +555,15 @@ func (l *Libbox) probeNetworkOutbound(ctx context.Context, g *lineNetworkGenerat
 				}
 			}
 			if budget > 0 {
+				probeCtx, probeCancel = context.WithTimeout(ctx, budget)
+			}
+		} else if requirement.kind == string(config.LineTypeWireGuard) {
+			if deadline, ok := ctx.Deadline(); ok {
+				// A blackholed family can spend its entire dial budget. Leave
+				// time to collect its failure and validate the other family's
+				// TLS proof while the caller's deadline still permits it.
+				remaining := time.Until(deadline)
+				budget := remaining - min(remaining/4, 250*time.Millisecond)
 				probeCtx, probeCancel = context.WithTimeout(ctx, budget)
 			}
 		}

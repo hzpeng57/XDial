@@ -15,7 +15,7 @@ final class ProfileLibraryStore {
     private let legacyKeychainService: String?
     private let keychainService: String
     private var loadedDigest: Data?
-    private var needsSchemaBackup = false
+    private var loadedSchemaVersion: Int?
     private var fileURL: URL { directory.appendingPathComponent("profiles.enc") }
 
     var lastModifiedAt: Date? {
@@ -35,7 +35,10 @@ final class ProfileLibraryStore {
 
     func load(readOnly: Bool = false) throws -> ProfileLibrary? {
         guard let data = try readEncryptedFile() else {
-            if !readOnly { loadedDigest = nil }
+            if !readOnly {
+                loadedDigest = nil
+                loadedSchemaVersion = nil
+            }
             return nil
         }
         let box = try AES.GCM.SealedBox(combined: data)
@@ -44,7 +47,7 @@ final class ProfileLibraryStore {
         let library = try decoded.validated()
         guard !readOnly else { return library }
         if legacy { try rememberLegacyKey(verifiedKey) }
-        needsSchemaBackup = decoded.schemaVersion < 3
+        loadedSchemaVersion = decoded.schemaVersion
         cachedKey = verifiedKey
         loadedDigest = Data(SHA256.hash(data: data))
         return library
@@ -76,7 +79,8 @@ final class ProfileLibraryStore {
     }
 
     func save(_ library: ProfileLibrary) throws {
-        let data = try JSONEncoder().encode(library.validated())
+        let snapshot = try library.validated()
+        let data = try JSONEncoder().encode(snapshot)
         guard data.count <= 32 * 1024 * 1024 else {
             throw ProfileLibraryError.invalid("配置库超过大小限制")
         }
@@ -95,21 +99,28 @@ final class ProfileLibraryStore {
         guard currentDigest == loadedDigest else {
             throw ProfileLibraryError.invalid("共享配置已被其他版本更新或删除，当前修改未保存；请重新打开应用后再编辑")
         }
-        if needsSchemaBackup, let current {
-            let backup = directory.appendingPathComponent("profiles-before-global-" + UUID().uuidString + ".enc")
-            try current.write(to: backup, options: [.withoutOverwriting])
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
-            needsSchemaBackup = false
-        }
         let sealed = try AES.GCM.seal(data, using: writingKey(create: current == nil),
                                       authenticating: Data("XDial Profile Library v1".utf8))
         guard let combined = sealed.combined else {
             throw ProfileLibraryError.invalid("无法加密配置库")
         }
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-        try combined.write(to: fileURL, options: [.atomic])
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        let staged = directory.appendingPathComponent(".profiles-" + UUID().uuidString + ".enc")
+        defer { try? FileManager.default.removeItem(at: staged) }
+        try combined.write(to: staged, options: [.withoutOverwriting])
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+        if let current, let loadedSchemaVersion,
+           loadedSchemaVersion < 3 || (loadedSchemaVersion < WireGuardProfileFormat.libraryVersion
+                                       && snapshot.schemaVersion == WireGuardProfileFormat.libraryVersion) {
+            let backup = directory.appendingPathComponent("profiles-before-global-" + UUID().uuidString + ".enc")
+            try current.write(to: backup, options: [.withoutOverwriting])
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
+        guard rename(staged.path, fileURL.path) == 0 else {
+            throw ProfileLibraryError.invalid("无法替换共享配置库，原文件已保留")
+        }
         loadedDigest = Data(SHA256.hash(data: combined))
+        loadedSchemaVersion = snapshot.schemaVersion
     }
 
     private func readEncryptedFile() throws -> Data? {

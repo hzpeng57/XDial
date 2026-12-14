@@ -132,7 +132,7 @@ extension Profile {
 
 extension ProfileLibrary {
     func portableCloudPayload() throws -> (Profile, Data) {
-        var portable = self
+        var portable = try validated()
         for index in portable.profiles.indices {
             portable.profiles[index].profile = portable.profiles[index].profile.forCloud
             portable.profiles[index].baseline = portable.profiles[index].baseline?.forCloud
@@ -195,6 +195,23 @@ extension ProfileLibrary {
         profiles.first { $0.profile.ruleSets.contains { $0.id == id } }
     }
 
+    static func needsWireGuardRemovalFromCloudLibrary(_ data: Data, applying draft: Profile) throws -> Bool {
+        let library = try JSONDecoder().decode(ProfileLibrary.self, from: data).validated()
+        guard library.schemaVersion == WireGuardProfileFormat.libraryVersion else { return false }
+
+        func wasRemoved(_ previous: [Line], from incoming: [Line]) -> Bool {
+            let retained = Set(incoming.filter { $0.type == "wireguard" }.map(\.id))
+            return previous.contains { $0.type == "wireguard" && !retained.contains($0.id) }
+        }
+
+        // Source baselines belong to the source refresh transaction, not the editable snapshot.
+        if library.profiles.contains(where: { wasRemoved($0.profile.lines, from: draft.lines) }) { return true }
+        return library.mobileSubscriptions.contains { subscription in
+            let incoming = draft.subscriptions.first { $0.id == subscription.id }?.lines ?? []
+            return wasRemoved(subscription.lines, from: incoming)
+        }
+    }
+
     /// Mobile-only archives have no desktop library. Keep existing ownership so
     /// repeated downloads reuse the same local protocol identities.
     func applyingCloudProfile(_ draft: Profile, library data: Data?) throws -> ProfileLibrary {
@@ -226,8 +243,8 @@ extension ProfileLibrary {
             }
         }
         mobileSubscriptions = draft.subscriptions
-        schemaVersion = mobileSubscriptions.isEmpty ? 3 : 4
         groups = draft.lines.filter(\.isGroup)
+        schemaVersion = requiredSchemaVersion
         scenarios = draft.scenarios
         activeScenarioID = draft.activeScenarioID
         let retainedGroups = Set(groups.map(\.id))
@@ -451,9 +468,13 @@ extension ProfileLibrary {
                 }
             }
         }
+        let wireGuardLineIDs = Set(draft.lines.filter { $0.type == "wireguard" }.map(\.id))
         for rule in draft.matchingResources where rule.type == "url" {
             guard lines.contains(rule.fetchLineID.isEmpty ? "direct" : rule.fetchLineID) else {
                 throw ProfileLibraryError.invalid("规则「\(rule.name)」的下载线路已不存在")
+            }
+            guard !wireGuardLineIDs.contains(rule.fetchLineID) else {
+                throw ProfileLibraryError.invalid("WireGuard 暂不支持用于下载规则「\(rule.name)」")
             }
         }
         // A subscription's fetch Line is a stored dependency like a rule set's:

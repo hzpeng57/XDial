@@ -18,7 +18,7 @@ enum ProfileSourceLineFetch {
 
     /// Line types whose protocol owns a process identity. They need the shared
     /// session lease before a resource fetch may run beside traffic.
-    static let unsupportedLineTypes: Set<String> = ["tailscale", "vpn", "selector", "urltest"]
+    static let unsupportedLineTypes: Set<String> = ["tailscale", "vpn", "selector", "urltest", "wireguard"]
 
     static func isDirect(_ lineID: String?) -> Bool {
         guard let lineID else { return true }

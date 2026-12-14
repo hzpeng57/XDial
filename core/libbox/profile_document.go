@@ -26,6 +26,10 @@ func importProfileDocument(content, format, namespace string, nodesOnly bool, ex
 	var err error
 	if json.Unmarshal([]byte(content), &root) == nil && (root["outbounds"] != nil || root["lines"] != nil || root["xdial"] != nil) {
 		if nodesOnly {
+			metadata, firstWireGuard, err := wireGuardLinesOnlyMetadata(root["xdial"])
+			if err != nil {
+				return "", err
+			}
 			delete(root, "route")
 			delete(root, "xdial")
 			delete(root, "dns")
@@ -33,11 +37,12 @@ func importProfileDocument(content, format, namespace string, nodesOnly bool, ex
 			delete(root, "inbounds")
 			delete(root, "endpoints")
 			var outbounds []map[string]interface{}
-			if json.Unmarshal(root["outbounds"], &outbounds) != nil {
+			if (root["outbounds"] != nil || firstWireGuard == "") && json.Unmarshal(root["outbounds"], &outbounds) != nil {
 				return "", fmt.Errorf("lines-only import requires native outbounds")
 			}
 			var retained []map[string]interface{}
 			var tags []string
+			var firstProxy string
 			for _, outbound := range outbounds {
 				if outbound["type"] == "selector" || outbound["type"] == "urltest" {
 					continue
@@ -45,20 +50,32 @@ func importProfileDocument(content, format, namespace string, nodesOnly bool, ex
 				retained = append(retained, outbound)
 				if tag, ok := outbound["tag"].(string); ok {
 					tags = append(tags, tag)
+					if firstProxy == "" && outbound["type"] != "direct" {
+						firstProxy = tag
+					}
 				}
 			}
-			if len(tags) == 0 {
-				return "", fmt.Errorf("no lines to import")
-			}
-			groupTag := "xdial-imported-lines"
-			for _, tag := range tags {
-				if tag == groupTag {
-					return "", fmt.Errorf("reserved import group tag is already used")
+			var final string
+			if firstWireGuard != "" {
+				final = firstProxy
+				if final == "" {
+					final = firstWireGuard
 				}
+				root["xdial"] = metadata
+			} else {
+				if len(tags) == 0 {
+					return "", fmt.Errorf("no lines to import")
+				}
+				final = "xdial-imported-lines"
+				for _, tag := range tags {
+					if tag == final {
+						return "", fmt.Errorf("reserved import group tag is already used")
+					}
+				}
+				retained = append(retained, map[string]interface{}{"type": "selector", "tag": final, "outbounds": tags})
 			}
-			retained = append(retained, map[string]interface{}{"type": "selector", "tag": groupTag, "outbounds": tags})
 			root["outbounds"], _ = json.Marshal(retained)
-			root["route"], _ = json.Marshal(map[string]interface{}{"final": groupTag})
+			root["route"], _ = json.Marshal(map[string]interface{}{"final": final})
 			encoded, _ := json.Marshal(root)
 			content = string(encoded)
 		}
@@ -81,6 +98,43 @@ func importProfileDocument(content, format, namespace string, nodesOnly bool, ex
 	}
 	encoded, err := json.Marshal(profile)
 	return string(encoded), err
+}
+
+func wireGuardLinesOnlyMetadata(raw json.RawMessage) (json.RawMessage, string, error) {
+	if len(raw) == 0 {
+		return nil, "", nil
+	}
+	var metadata struct {
+		AdapterLines  []json.RawMessage `json:"adapter_lines"`
+		RequiresInput bool              `json:"requires_input"`
+		SchemaVersion int               `json:"schema_version"`
+	}
+	if json.Unmarshal(raw, &metadata) != nil {
+		return nil, "", fmt.Errorf("invalid adapter line metadata")
+	}
+	var first string
+	for _, rawLine := range metadata.AdapterLines {
+		var header struct {
+			ID   string          `json:"id"`
+			Type config.LineType `json:"type"`
+		}
+		if json.Unmarshal(rawLine, &header) != nil {
+			return nil, "", fmt.Errorf("invalid adapter line metadata")
+		}
+		if header.Type == config.LineTypeWireGuard {
+			if header.ID == "" {
+				return nil, "", fmt.Errorf("missing WireGuard adapter line tag")
+			}
+			if first == "" {
+				first = header.ID
+			}
+		}
+	}
+	if first == "" {
+		return nil, "", nil
+	}
+	encoded, err := json.Marshal(metadata)
+	return encoded, first, err
 }
 
 func ExportProfile(profileJSON string) (string, error) {

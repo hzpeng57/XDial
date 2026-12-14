@@ -36,6 +36,7 @@ func boxContext(ctx context.Context) context.Context {
 	ctx = service.ContextWithPtr(service.ExtendContext(ctx), urltest.NewHistoryStorage())
 	endpointRegistry := endpoint.NewRegistry()
 	registerTailscaleEndpoint(endpointRegistry)
+	registerWireGuardEndpoint(endpointRegistry)
 	return box.Context(
 		ctx,
 		inboundRegistry(),
@@ -68,6 +69,7 @@ func outboundRegistry() *outbound.Registry {
 	anytls.RegisterOutbound(registry)
 	registerVPNOutbound(registry)
 	registerTailscaleRuntimeOutbound(registry)
+	registerWireGuardRuntimeOutbound(registry)
 
 	return registry
 }
@@ -84,5 +86,6 @@ func dnsTransportRegistry() *dns.TransportRegistry {
 	registerMobileDNSTransport(registry)
 	registerMobileUnderlayDNSTransport(registry)
 	registerAnyConnectDNSTransport(registry)
+	registerWireGuardDNS(registry)
 	return registry
 }

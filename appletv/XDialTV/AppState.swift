@@ -1041,9 +1041,14 @@ final class AppState: ObservableObject {
                 issues.append(tr("请填写 AnyTLS 服务器、端口和密码", "Enter an AnyTLS server, port and password"))
             }
             if let issue = line.anyTLSOptionsValidationIssue { issues.append(issue) }
+        case "wireguard":
+            issues.append(tr("WireGuard 线路目前仅支持 macOS", "WireGuard lines are currently supported on macOS only"))
         case "selector", "urltest":
-            if profile.leafLines(for: [line]).isEmpty {
+            let members = profile.leafLines(for: [line])
+            if members.isEmpty {
                 issues.append(tr("线路组没有可用成员", "The group has no usable members"))
+            } else if members.contains(where: { $0.enabled && $0.type == "wireguard" }) {
+                issues.append(tr("线路组包含仅支持 macOS 的 WireGuard 线路", "The group contains a WireGuard line that requires macOS"))
             }
         case "tailscale":
             if !line.tailscaleAuthenticated {
@@ -1953,6 +1958,10 @@ final class AppState: ObservableObject {
         func storeLine(_ line: inout Line, scope: [String]) {
             store(&line.anytlsServer, key: Self.vaultKey(scope + ["anytls-server"]))
             store(&line.anytlsPassword, key: Self.vaultKey(scope + ["anytls-password"]))
+            if let key = line.wgPrivateKey, !key.isEmpty {
+                vault[Self.vaultKey(scope + ["wg-private-key"])] = key
+            }
+            line.wgPrivateKey = nil
             store(&line.anytlsSNI, key: Self.vaultKey(scope + ["anytls-sni"]))
             store(&line.groupURL, key: Self.vaultKey(scope + ["group-url"]))
             if let options = line.nativeOptions {
@@ -2220,6 +2229,7 @@ final class AppState: ObservableObject {
                 || !line.vmessServer.isEmpty || !line.vmessUUID.isEmpty
                 || !line.tailscaleExitNode.isEmpty || !line.anytlsPassword.isEmpty || !line.anytlsServer.isEmpty
                 || !line.anytlsSNI.isEmpty || !line.groupURL.isEmpty || line.nativeOptions != nil
+                || line.wgPrivateKey?.isEmpty == false
         }
         if profile.lines.contains(where: lineContainsSensitiveValue) { return true }
         if profile.matchingResources.contains(where: { !$0.url.isEmpty })
@@ -2243,6 +2253,9 @@ final class AppState: ObservableObject {
         func restoreLine(_ line: inout Line, scope: [String]) {
             restore(&line.anytlsServer, key: Self.vaultKey(scope + ["anytls-server"]))
             restore(&line.anytlsPassword, key: Self.vaultKey(scope + ["anytls-password"]))
+            if let key = vault[Self.vaultKey(scope + ["wg-private-key"])] {
+                line.wgPrivateKey = key
+            }
             restore(&line.anytlsSNI, key: Self.vaultKey(scope + ["anytls-sni"]))
             restore(&line.groupURL, key: Self.vaultKey(scope + ["group-url"]))
             if let options = vault[Self.vaultKey(scope + ["native-options"])] {
@@ -3832,7 +3845,7 @@ extension AppState {
     }
 
     func validateCloudConfiguration(_ archive: CloudConfiguration) throws {
-        try MobileConfigurationService.validate(archive.profile)
+        try MobileConfigurationService.validate(archive.profile, acceptsMacOnlyLines: true)
     }
 
     func prepareMergedCloudUpload(_ archive: CloudConfiguration) throws -> CloudConfiguration {

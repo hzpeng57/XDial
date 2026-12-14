@@ -205,6 +205,12 @@ func (builder *runtimeConfigurationBuilder) includeLine(line *Line) {
 			AuthKey:           line.TailscaleAuthKey,
 		}
 		builder.usesTailscale = true
+	case LineTypeWireGuard:
+		endpoint, err := BuildWireGuardEndpoint(line)
+		if err != nil {
+			return
+		}
+		configuration = map[string]any{"endpoint": endpoint, "dns": line.WGDNS}
 	default:
 		configuration = buildProxyOutbound(line)
 	}

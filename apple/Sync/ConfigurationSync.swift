@@ -31,6 +31,28 @@ struct CloudConfiguration: Codable, Equatable {
         self.sourceDeviceID = sourceDeviceID
     }
 
+    private struct LibraryHeader: Decodable {
+        let schemaVersion: Int
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, profile, library, settings, profileUpdatedAt, settingsUpdatedAt, sourceDeviceID
+    }
+
+    func encode(to encoder: Encoder) throws {
+        let librarySchema = library.flatMap { try? JSONDecoder().decode(LibraryHeader.self, from: $0).schemaVersion }
+        let requiresWireGuard = profile.containsWireGuard || librarySchema == WireGuardProfileFormat.libraryVersion
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        // Old clients reject archive versions other than 1 before merging or uploading.
+        try container.encode(requiresWireGuard ? WireGuardProfileFormat.cloudArchiveVersion : version, forKey: .version)
+        try container.encode(profile, forKey: .profile)
+        try container.encodeIfPresent(library, forKey: .library)
+        try container.encode(settings, forKey: .settings)
+        try container.encodeIfPresent(profileUpdatedAt, forKey: .profileUpdatedAt)
+        try container.encodeIfPresent(settingsUpdatedAt, forKey: .settingsUpdatedAt)
+        try container.encodeIfPresent(sourceDeviceID, forKey: .sourceDeviceID)
+    }
+
     static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -76,6 +98,8 @@ extension Line {
         case "anytls":
             return !anytlsServer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !anytlsPassword.isEmpty
+        case "wireguard":
+            return wgPrivateKey?.isEmpty == false
         case "tailscale":
             return !tailscaleExitNode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         default:
@@ -85,6 +109,11 @@ extension Line {
 }
 
 extension Profile {
+    var containsWireGuard: Bool {
+        lines.contains { $0.type == "wireguard" }
+            || subscriptions.contains { $0.lines.contains { $0.type == "wireguard" } }
+    }
+
     var forCloud: Profile {
         var result = self
         result.tailscale = TailscaleIdentity()
@@ -560,7 +589,8 @@ final class ConfigurationSync: ObservableObject {
                         throw CloudSyncIssue(.missingCloudArchive)
                     }
                     let decoded = try JSONDecoder().decode(CloudConfiguration.self, from: Data(contentsOf: url))
-                    guard decoded.version == 1, !decoded.profile.lines.isEmpty else {
+                    guard [1, WireGuardProfileFormat.cloudArchiveVersion].contains(decoded.version),
+                          !decoded.profile.lines.isEmpty else {
                         throw CloudSyncIssue(.updateRequired)
                     }
                     remoteSnapshot = try Self.makeRemoteSnapshot(
@@ -1079,7 +1109,15 @@ final class ConfigurationSync: ObservableObject {
         }
 
         let needsApply = needsLocalProfileApply || localSettingsDiffer
-        let needsUpload = needsCloudProfileUpload || remoteSettingsDiffer
+        var needsUpload = needsCloudProfileUpload || remoteSettingsDiffer
+        #if os(macOS)
+        // A phone can change the runtime profile while carrying the desktop
+        // library unchanged. Confirm the normalized library with the server
+        // before acknowledging a removed WireGuard Line.
+        if needsLocalProfileApply, !needsUpload, local.configuration.library != nil, let winningLibrary {
+            needsUpload = try ProfileLibrary.needsWireGuardRemovalFromCloudLibrary(winningLibrary, applying: winningProfile)
+        }
+        #endif
         let finalConfiguration = CloudConfiguration(
             profile: winningProfile,
             library: winningLibrary,

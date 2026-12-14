@@ -1,6 +1,8 @@
 package seedcheck
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"strings"
@@ -370,5 +372,35 @@ func TestRuleFetchLineAndHistoryAreValidatedAndCompared(t *testing.T) {
 		if _, err := Load([]byte(data)); err == nil {
 			t.Errorf("invalid rule_set_fetch_line_history %s accepted", bad)
 		}
+	}
+}
+
+func TestWireGuardPrivateKeyDoesNotReachEffectiveDifferences(t *testing.T) {
+	key := func(character byte) string {
+		return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{character}, 32))
+	}
+	expected := config.Line{ID: "wg-fixture", Type: config.LineTypeWireGuard, WGPrivateKey: key(1), WGPort: 51820}
+	applied := expected
+	applied.WGPrivateKey = key(2)
+
+	fingerprint := func(line config.Line) map[string]any {
+		return Fingerprint(&Seed{Profile: &config.Profile{Lines: []config.Line{line}}}, nil)
+	}
+	want := fingerprint(expected)
+	if differences := Diff(want, fingerprint(applied), nil); len(differences) != 0 {
+		t.Error("a private key change appeared in the effective routing differences")
+	}
+	applied.WGPort++
+	got := fingerprint(applied)
+	serialized, err := json.Marshal([]any{want, got, Diff(want, got, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := string(serialized); strings.Contains(out, "wg_private_key") ||
+		strings.Contains(out, expected.WGPrivateKey) || strings.Contains(out, applied.WGPrivateKey) {
+		t.Error("a WireGuard private key was retained in the fingerprint or effective difference output")
+	}
+	if differences := Diff(want, got, nil); len(differences) != 1 || !strings.Contains(differences[0], "wg_port") {
+		t.Error("the credential scrub must still report the changed peer port")
 	}
 }

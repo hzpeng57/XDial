@@ -139,11 +139,11 @@ PINS = [
             site("Swift", "macos/Sources/XDial/ProfileLibrary.swift",
                  r"(?<![\w.])schemaVersion < (\d+)", minimum=2),
             site("Swift", "macos/Sources/XDial/ProfileLibrary.swift",
-                 r"result\.schemaVersion = result\.mobileSubscriptions\.isEmpty \? (\d+) : 4"),
+                 r"return mobileSubscriptions\.isEmpty \? (\d+) : 4"),
             site("Swift", "macos/Sources/XDial/GlobalConfiguration.swift",
                  r"^[ \t]*schemaVersion = (\d+)[ \t]*$"),
             site("Swift", "macos/Sources/XDial/ProfileLibraryStore.swift",
-                 r"decoded\.schemaVersion < (\d+)"),
+                 r"loadedSchemaVersion < (\d+)"),
         ],
     },
     {
@@ -152,11 +152,37 @@ PINS = [
         "shared": "仅保有移动嵌套订阅时写入，旧客户端拒绝读取，保护订阅及其凭据",
         "sites": [
             site("Swift", "macos/Sources/XDial/ProfileLibrary.swift",
-                 r"\(1\.\.\.(\d+)\)\.contains\(schemaVersion\)"),
+                 r"mobileSubscriptions\.isEmpty \|\| schemaVersion >= (\d+)"),
             site("Swift", "macos/Sources/XDial/ProfileLibrary.swift",
-                 r"result\.schemaVersion = result\.mobileSubscriptions\.isEmpty \? 3 : (\d+)"),
-            site("Swift", "macos/Sources/XDial/GlobalConfiguration.swift",
-                 r"schemaVersion = mobileSubscriptions\.isEmpty \? 3 : (\d+)"),
+                 r"return mobileSubscriptions\.isEmpty \? 3 : (\d+)"),
+        ],
+    },
+    {
+        "name": "含 WireGuard 的共享配置库 schemaVersion",
+        "value": "5",
+        "shared": "读上限和 WireGuard 库写入值使用同一常量，避免旧版回写时丢失线路及其基线",
+        "sites": [
+            site("Swift", "macos/Sources/XDial/Models.swift",
+                 r"enum WireGuardProfileFormat \{\s*static let libraryVersion = (\d+)"),
+        ],
+    },
+    {
+        "name": "普通 iCloud 配置归档版本",
+        "value": "1",
+        "shared": "不含 WireGuard 的归档继续按既有版本在三端同步",
+        "sites": [
+            site("Swift", "apple/Sync/ConfigurationSync.swift", r"var version = (\d+)"),
+            site("Swift", "apple/Sync/ConfigurationSync.swift",
+                 r"guard \[(\d+), WireGuardProfileFormat\.cloudArchiveVersion\]\.contains\(decoded\.version\)"),
+        ],
+    },
+    {
+        "name": "含 WireGuard 的 iCloud 配置归档版本",
+        "value": "2",
+        "shared": "旧客户端在参与合并或上传前拒绝读取，保护快照和来源基线",
+        "sites": [
+            site("Swift", "macos/Sources/XDial/Models.swift",
+                 r"enum WireGuardProfileFormat \{\s*static let libraryVersion = \d+\s*static let cloudArchiveVersion = (\d+)"),
         ],
     },
     {

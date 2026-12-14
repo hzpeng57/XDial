@@ -13,7 +13,7 @@ struct Line: Codable, Identifiable, Hashable, Sendable {
 
     var id: String
     var name: String
-    var type: String  // direct / vpn / trojan / shadowsocks / vmess / anytls / tailscale
+    var type: String  // direct / vpn / trojan / shadowsocks / vmess / anytls / tailscale / wireguard
     var enabled: Bool = true
     var verified: Bool = false
 
@@ -45,6 +45,18 @@ struct Line: Codable, Identifiable, Hashable, Sendable {
     var anytlsIdleSessionCheckInterval: Int = 30
     var anytlsIdleSessionTimeout: Int = 30
     var anytlsMinIdleSession: Int = 0
+
+    // Imported WireGuard options are flat in the Go document.
+    var wgAddresses: [String]?
+    var wgPrivateKey: String?
+    var wgMTU: Int?
+    var wgServer: String?
+    var wgPort: Int?
+    var wgPublicKey: String?
+    var wgAllowedIPs: [String]?
+    var wgPersistentKeepalive: Int?
+    var wgRemoteDNSResolve: Bool?
+    var wgDNS: [String]?
 
     // 通用拨号能力。订阅导入必须无损保留；具体协议是否允许由生成阶段
     // fail-closed 校验，不能在 Swift decode 时静默丢掉。
@@ -97,6 +109,16 @@ struct Line: Codable, Identifiable, Hashable, Sendable {
             "anytls_idle_session_check_interval"
         case anytlsIdleSessionTimeout = "anytls_idle_session_timeout"
         case anytlsMinIdleSession = "anytls_min_idle_session"
+        case wgAddresses = "wg_addresses"
+        case wgPrivateKey = "wg_private_key"
+        case wgMTU = "wg_mtu"
+        case wgServer = "wg_server"
+        case wgPort = "wg_port"
+        case wgPublicKey = "wg_public_key"
+        case wgAllowedIPs = "wg_allowed_ips"
+        case wgPersistentKeepalive = "wg_persistent_keepalive"
+        case wgRemoteDNSResolve = "wg_remote_dns_resolve"
+        case wgDNS = "wg_dns"
         case tailscaleExitNode = "tailscale_exit_node"
         case tailscaleMagicDNS = "tailscale_magic_dns"
     }
@@ -191,6 +213,16 @@ struct Line: Codable, Identifiable, Hashable, Sendable {
             Int.self,
             forKey: .anytlsMinIdleSession
         ) ?? 0
+        wgAddresses = try c.decodeIfPresent([String].self, forKey: .wgAddresses)
+        wgPrivateKey = try c.decodeIfPresent(String.self, forKey: .wgPrivateKey)
+        wgMTU = try c.decodeIfPresent(Int.self, forKey: .wgMTU)
+        wgServer = try c.decodeIfPresent(String.self, forKey: .wgServer)
+        wgPort = try c.decodeIfPresent(Int.self, forKey: .wgPort)
+        wgPublicKey = try c.decodeIfPresent(String.self, forKey: .wgPublicKey)
+        wgAllowedIPs = try c.decodeIfPresent([String].self, forKey: .wgAllowedIPs)
+        wgPersistentKeepalive = try c.decodeIfPresent(Int.self, forKey: .wgPersistentKeepalive)
+        wgRemoteDNSResolve = try c.decodeIfPresent(Bool.self, forKey: .wgRemoteDNSResolve)
+        wgDNS = try c.decodeIfPresent([String].self, forKey: .wgDNS)
         udp = try c.decodeIfPresent(Bool.self, forKey: .udp) ?? false
         tfo = try c.decodeIfPresent(Bool.self, forKey: .tfo) ?? false
         tailscaleExitNode = try c.decodeIfPresent(String.self, forKey: .tailscaleExitNode) ?? ""
@@ -949,6 +981,11 @@ struct ImportAdjustment: Codable, Hashable, Sendable {
     var count: Int
 }
 
+enum WireGuardProfileFormat {
+    static let libraryVersion = 5
+    static let cloudArchiveVersion = 2
+}
+
 struct Profile: Codable, Hashable, Sendable {
     var profileID: String = ""
     var importWarnings: [SubRule] = []
@@ -1192,6 +1229,9 @@ extension Profile {
                 return underURLTest ? "自动选择暂不支持直连，包括子组中的直连" : nil
             }
             guard let item = resources[id] else { return "包含已不存在的线路" }
+            if item.type == "wireguard" {
+                return "WireGuard 需直接用于场景"
+            }
             if item.type == "vpn" || item.type == "tailscale" {
                 return "AnyConnect 和 Tailscale 需直接用于场景"
             }

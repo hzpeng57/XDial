@@ -406,7 +406,7 @@ enum ProfileLibraryMigration {
         for lineIndex in result.profiles[index].profile.lines.indices {
             let line = result.profiles[index].profile.lines[lineIndex]
             guard let saved = old.profile.lines.first(where: { $0.id == line.id }) else { continue }
-            result.profiles[index].profile.lines[lineIndex] = line.keepingCredentials(of: saved)
+            result.profiles[index].profile.lines[lineIndex] = try line.keepingCredentials(of: saved)
         }
         let claimed = Set(library.scenarios.filter { !owned.contains($0.id) }.flatMap(\.matchSSIDs))
         for var scene in incoming.scenarios {
@@ -752,13 +752,20 @@ extension Line {
         \.vpnUsername, \.vpnPassword, \.trojanPassword, \.ssPassword, \.vmessUUID, \.anytlsPassword,
     ]
 
-    func keepingCredentials(of saved: Line) -> Line {
+    func keepingCredentials(of saved: Line) throws -> Line {
         var line = self
         func keep(_ field: WritableKeyPath<Line, String>) {
             if line[keyPath: field].isEmpty { line[keyPath: field] = saved[keyPath: field] }
         }
         for field in Line.credentialFields {
             keep(field)
+        }
+        if type == "wireguard", saved.type == type, line.wgPrivateKey?.isEmpty != false,
+           let privateKey = saved.wgPrivateKey, !privateKey.isEmpty {
+            guard wgServer == saved.wgServer, wgPort == saved.wgPort, wgPublicKey == saved.wgPublicKey else {
+                throw ProfileLibraryError.invalid("预置配置更改了已保存私钥的 WireGuard 节点，已保留原配置")
+            }
+            line.wgPrivateKey = privateKey
         }
         return line
     }

@@ -66,6 +66,8 @@ extension AppState {
         guard profileLibraryLoaded else { return false }
         do {
             try writeProfileLibrary(profileLibrary, recordUserModification: recordUserModification)
+            let version = profileLibrary.requiredSchemaVersion
+            if profileLibrary.schemaVersion != version { profileLibrary.schemaVersion = version }
             return true
         } catch {
             profilePersistenceError = error.localizedDescription
@@ -120,9 +122,9 @@ extension AppState {
             bundledSeedProfile = seed
             let ledger = try SeedProfileLedger.load()
             let id = seed.flatMap { ledger.entries[$0.name]?.profileID } ?? UUID().uuidString.lowercased()
-            let fresh = try ProfileLibraryMigration.seedLibrary(seed, id: id) {
+            let fresh = try (ProfileLibraryMigration.seedLibrary(seed, id: id) {
                 try ProfileDocumentService.importDocument($0, profileID: $1)
-            } ?? ProfileLibraryMigration.starterLibrary()
+            } ?? ProfileLibraryMigration.starterLibrary()).validated()
             try writeProfileLibrary(fresh, recordUserModification: true)
             profileLibrary = fresh
             profile = fresh.snapshot()

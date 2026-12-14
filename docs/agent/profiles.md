@@ -59,12 +59,25 @@ Next 历史配置目录与偏好域、对应钥匙串凭据；其他版本仍在
 | 输入或资源 | 当前支持 |
 |---|---|
 | 原生线路 | Direct、Trojan、Shadowsocks、VMess、AnyTLS，保留核心支持的 TLS / transport 等附加选项 |
-| 线路组 | selector、urltest，支持嵌套和循环引用检查；AnyConnect / Tailscale 直接绑定场景；含 Direct 的 urltest 暂不支持 |
+| 线路组 | selector、urltest，支持嵌套和循环引用检查；AnyConnect、Tailscale、WireGuard 直接绑定场景；含 Direct 的 urltest 暂不支持 |
 | 原生规则 | domain、domain_suffix、domain_keyword、domain_regex、ip_cidr，以及这些字段组成的 logical / invert；remote / inline rule_set |
 | 现有规则界面 | 域名/IP、应用/进程、URL 规则；另可编辑 sing-box 匹配表达 |
 | 订阅 | 复用严格解析器处理 Clash、Surge、节点 URI / Base64 列表；规则转换支持 DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / IP-CIDR6 / PROCESS-NAME / GEOIP 国家 / IP-ASN / FINAL，保留 IP 规则的 no-resolve |
 | XDial 企业 VPN | 保留现有 AnyConnect / Tailscale 平台适配，使用 `xdial.adapter_lines`；本次未替换 sslcon |
-| 仅导入线路 | 用户显式选择后舍弃来源规则/分组，生成共享线路、选择组和默认场景；不自动采用部分成功结果 |
+| Clash WireGuard | macOS 文件导入支持单 peer 节点，每个节点成为独立线路，使用 `xdial.adapter_lines` |
+| 仅导入线路 | 显式舍弃来源规则和分组。含 WireGuard 的 Clash 文件以首条导入线路为新场景的默认出口，普通节点导入沿用合成选择组 |
+
+WireGuard 节点需要 IPv4 `ip`，可另填 `ipv6`，裸地址分别补为 `/32` 和 `/128`。
+`peers` 只接受一项，`server` 须为字面 IP，`port` 为 1–65535，`allowed-ips` 须包含各已配置地址族的默认网段。
+私钥和对端公钥的标准 Base64 解码结果须为 32 字节且非全零。`udp` 可省略或为 `true`，
+`mtu` 范围为 1280–1500（默认 1280），`persistent-keepalive` 为 0–65535 秒，节点与 peer 同时填写时须一致。
+`remote-dns-resolve` 须为 `true`，节点 `dns` 须为非空的 IP 列表，按声明顺序经该线路使用。
+未知节点或 peer 选项及无效 WireGuard 节点会使整次导入失败。
+
+完整导入保留显式 `MATCH` 的默认出口。导入两条 WireGuard 线路后，可在全局场景中把两条域名规则
+分别绑定到对应线路，再选现有内置 AnyConnect 作为默认出口。WireGuard 线路只供场景直接绑定，
+资源获取入口会拒绝用它独立下载订阅或 URL 规则集。脱敏导出清除私钥并设置 `xdial.requires_input`，
+重新导入得到草稿，连接前需重新导入带私钥的完整配置。
 
 尚未完成自定义 DNS 的编辑和完整往返、通用 endpoints、所有路由 action / 匹配条件、
 REJECT 等完整订阅转换、旧嵌套 Subscription 的无损迁移、单场景标准运行配置导出。
@@ -80,7 +93,7 @@ IP-ASN 转为 MetaCubeX/meta-rules-dat 的 ASN SRS；预览说明来源，可在
 Surge RULE-SET 严格展开保持原始位置，最多 64 个来源，仍受 30 秒总时限、1 MiB 内容、
 20,000 条规则限制；未知条目或下载失败使整次导入失败。
 `no_resolve` 属于规则元数据和运行指纹，编译时省略该 IP 规则匹配前的系统 DNS 解析。
-Clash/Surge 的应用设置、监听端口、DNS/hosts、重写、脚本和 MITM 不作为订阅资源导入，
+Clash/Surge 的应用设置、监听端口、顶层 DNS/hosts、重写、脚本和 MITM 不作为订阅资源导入，
 系统接入和 DNS 仍由 XDial 的当前场景及 Underlay 生成。
 订阅按原出口身份聚合 RuleSet，名称沿用出口名；一个规则的 `conditions` 同时容纳
 域名、IP、应用及远程资源。线路组继续保留成员、嵌套和选线方式，在独立页面管理。
@@ -162,4 +175,8 @@ Debug 候选包提供 `--render-settings-preview <目录>` 离线验收入口，
 
 三个主程序使用同一 CloudKit 私有容器 `iCloud.com.xd.xdial`。部署的记录类型为 `XDialConfiguration`，字段 `archive` 为 Asset。每个账号使用一个版本化归档，写入时检查 CloudKit change tag。开发、商店与独立分发构建默认使用 Production 环境，测试可以覆盖构建设置并使用独立记录。关闭同步会停止这台设备的读写，已存入 iCloud 的副本会保留。
 
-Mac 沿用 schema 3 保存普通配置库。收到仍使用移动端嵌套订阅的配置时，用 schema 4 一并保存原始节点、凭据与场景绑定。旧 Mac 版本会拒绝读写这类库，避免丢失已同步的订阅。
+Mac 沿用 schema 3 保存普通配置库。保留移动端嵌套订阅时用 schema 4 保存原始节点、凭据与场景绑定。
+只要库中仍含 WireGuard 线路（包括订阅节点与来源刷新基线），就用 schema 5 保存。首次从旧格式
+升级前，在文件锁内保留原库的加密副本。旧 Mac 会拒绝读取 schema 5，已打开的旧版本保存时也会因
+原文件摘要不符而停止。删除最后一份含 WireGuard 的资源及其基线后，库恢复使用 schema 3 或 4。
+包含 WireGuard 的 iCloud 归档采用版本 2，让只支持版本 1 的设备在合并和写回前停下。其余归档沿用版本 1。

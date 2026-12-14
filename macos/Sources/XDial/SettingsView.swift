@@ -836,10 +836,13 @@ struct LineRow: View {
                 Spacer()
                 LineLatencyView(store: state.lineLatencies, line: line, profileID: ProfileLibrary.configurationID)
                 Text(typeLabel).font(.caption).foregroundStyle(.secondary)
-                Text(sourceOwned ? (state.editingRecord.lineCredentialsBelongToUser ? "预置" : "订阅") : "自建")
+                Text(line.type == "wireguard" ? state.tr("导入", "Imported")
+                     : sourceOwned ? (state.editingRecord.lineCredentialsBelongToUser ? "预置" : "订阅") : "自建")
                     .font(.caption).foregroundStyle(.secondary)
                 Button { state.copyEditingLine(line.id) } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.plain).help(state.tr("复制为自建副本", "Duplicate as Local Line"))
+                    .buttonStyle(.plain)
+                    .help(line.type == "wireguard" ? state.tr("复制线路", "Duplicate Line")
+                          : state.tr("复制为自建副本", "Duplicate as Local Line"))
             },
             detail: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -984,11 +987,29 @@ struct LineRow: View {
                     .foregroundStyle(XDialPalette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        case "wireguard":
+            wireGuardDetail
         case "tailscale":
             tailscaleDetail
         default:
             EmptyView()
         }
+    }
+
+    private var wireGuardDetail: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            wireGuardFact(state.tr("节点", "Peer"), wireGuardPeer(line))
+            wireGuardFact(state.tr("地址", "Addresses"), (line.wgAddresses ?? []).joined(separator: ", "))
+            wireGuardFact("DNS", (line.wgDNS ?? []).joined(separator: ", "))
+            wireGuardFact("MTU", line.wgMTU.map { String($0) } ?? "")
+            wireGuardFact(state.tr("私钥", "Private key"),
+                          line.wgPrivateKey?.isEmpty == false ? state.tr("已导入", "Imported") : state.tr("缺失，请重新导入", "Missing, reimport required"))
+        }
+    }
+
+    private func wireGuardFact(_ label: String, _ value: String) -> some View {
+        LabeledContent(label) { Text(value).textSelection(.enabled) }
+            .font(.caption)
     }
 
     private var tailscaleDetail: some View {
@@ -1978,7 +1999,7 @@ struct RuleSetRow: View {
                 LineTargetPicker(state: state, selection: Binding(
                     get: { "port:" + rule.fetchLineID },
                     set: { if $0.hasPrefix("port:") { rule.fetchLineID = String($0.dropFirst(5)) } }
-                ), label: state.tr("选择获取线路", "Select fetch line"), allowsSubscriptions: false)
+                ), label: state.tr("选择获取线路", "Select fetch line"), allowsSubscriptions: false, allowsWireGuard: false)
                 .frame(width: 185).disabled(sourceOwned)
                 .onChange(of: rule.fetchLineID) { _, _ in state.saveEditingProfile() }
             }
@@ -2952,11 +2973,19 @@ private func lineBriefInfo(_ line: Line, state: AppState, net: NetworkInfo) -> S
     case "anytls":
         guard !line.anytlsServer.isEmpty else { return "" }
         return "\(line.anytlsServer):\(line.anytlsPort)"
+    case "wireguard":
+        return wireGuardPeer(line)
     default:
         return ""
     }
 }
 
+
+private func wireGuardPeer(_ line: Line) -> String {
+    guard let server = line.wgServer, let port = line.wgPort else { return "" }
+    let host = server.contains(":") ? "[\(server)]" : server
+    return "\(host):\(port)"
+}
 
 @MainActor
 private func lineTypeLabel(_ line: Line) -> String {
@@ -2968,6 +2997,7 @@ private func lineTypeLabel(_ line: Line) -> String {
     case "vmess": return "VMess"
     case "anytls": return "AnyTLS"
     case "tailscale": return "Tailscale"
+    case "wireguard": return "WireGuard"
     default: return line.type
     }
 }

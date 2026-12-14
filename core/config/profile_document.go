@@ -163,6 +163,14 @@ func ImportProfileDocument(data []byte, namespace string) (*Profile, error) {
 		if line.ID == "" || seen[line.ID] {
 			return nil, fmt.Errorf("duplicate adapter line tag")
 		}
+		if line.Type == LineTypeWireGuard {
+			if line.ID == builtinDirectLineID {
+				return nil, fmt.Errorf("direct is a reserved line tag")
+			}
+			if line.WGPrivateKey == "" && !document.XDial.RequiresInput {
+				return nil, fmt.Errorf("WireGuard private-key: required unless the document is a draft")
+			}
+		}
 		seen[line.ID] = true
 		tags[line.ID] = documentID(namespace, "line", line.ID)
 	}
@@ -515,6 +523,13 @@ func validateDocumentProfileWithEmptyGroups(profile *Profile, allowEmpty bool) e
 		seen[line.ID], lines[line.ID] = true, true
 		switch line.Type {
 		case LineTypeDirect, LineTypeVPN, LineTypeTailscale, LineTypeTrojan, LineTypeShadowsocks, LineTypeVMess, LineTypeAnyTLS:
+		case LineTypeWireGuard:
+			if line.ID == builtinDirectLineID {
+				return fmt.Errorf("direct is a reserved line identity")
+			}
+			if _, err := wireGuardEndpoint(line, true); err != nil {
+				return fmt.Errorf("WireGuard line %d: %w", i+1, err)
+			}
 		case LineTypeSelector, LineTypeURLTest:
 			if err := validateGroupReferences(profile, line, false, allowEmpty); err != nil {
 				return err

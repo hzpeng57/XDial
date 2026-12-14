@@ -9,7 +9,7 @@ import (
 )
 
 type clashConfig struct {
-	Proxies     []map[string]interface{} `yaml:"proxies"`
+	Proxies     []yaml.Node              `yaml:"proxies"`
 	ProxyGroups []map[string]interface{} `yaml:"proxy-groups"`
 	Rules       []string                 `yaml:"rules"`
 }
@@ -17,11 +17,24 @@ type clashConfig struct {
 func parseClash(content string) (*ParseResult, error) {
 	var cfg clashConfig
 	if err := yaml.Unmarshal([]byte(content), &cfg); err != nil {
-		return nil, fmt.Errorf("yaml parse: %w", err)
+		// YAML type errors can include source scalars, including credentials.
+		return nil, fmt.Errorf("invalid Clash YAML")
 	}
 
 	var lines []config.Line
-	for _, p := range cfg.Proxies {
+	for i, node := range cfg.Proxies {
+		var p map[string]interface{}
+		if err := node.Decode(&p); err != nil {
+			return nil, fmt.Errorf("proxies[%d]: invalid proxy mapping", i+1)
+		}
+		if strings.EqualFold(strings.TrimSpace(getString(p, "type")), "wireguard") {
+			line, err := clashWireGuardToLine(p)
+			if err != nil {
+				return nil, fmt.Errorf("proxies[%d] (wireguard): %w", i+1, err)
+			}
+			lines = append(lines, line)
+			continue
+		}
 		line, ok := clashProxyToLine(p)
 		if ok {
 			lines = append(lines, line)

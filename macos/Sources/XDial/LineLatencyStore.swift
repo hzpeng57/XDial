@@ -167,7 +167,7 @@ final class LineLatencyStore: ObservableObject {
             return requirements.contains(.connection) ? .connection : .unavailable
         }
         if isAvailable(line, profileID: profileID) || supportsStandalone(line) { return .ready }
-        return ["vpn", "tailscale"].contains(line.type) ? .connection : .unavailable
+        return ["vpn", "tailscale", "wireguard"].contains(line.type) ? .connection : .unavailable
     }
 
     /// Fill only the current Scenario's missing measurements, once per line

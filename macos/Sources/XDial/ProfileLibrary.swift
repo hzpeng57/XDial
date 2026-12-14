@@ -168,8 +168,18 @@ struct ProfileLibrary: Codable, Hashable {
         scenarioSources = try c.decodeIfPresent([String: String].self, forKey: .scenarioSources) ?? [:]
     }
 
+    var requiredSchemaVersion: Int {
+        if groups.contains(where: { $0.type == "wireguard" })
+            || mobileSubscriptions.contains(where: { $0.lines.contains { $0.type == "wireguard" } })
+            || profiles.contains(where: { $0.profile.containsWireGuard || $0.baseline?.containsWireGuard == true }) {
+            return WireGuardProfileFormat.libraryVersion
+        }
+        return mobileSubscriptions.isEmpty ? 3 : 4
+    }
+
     func validated() throws -> ProfileLibrary {
-        guard (1...4).contains(schemaVersion), (mobileSubscriptions.isEmpty || schemaVersion == 4), !profiles.isEmpty,
+        guard (1...WireGuardProfileFormat.libraryVersion).contains(schemaVersion),
+              (mobileSubscriptions.isEmpty || schemaVersion >= 4), !profiles.isEmpty,
               Set(profiles.map(\.id)).count == profiles.count,
               profiles.allSatisfy({ !$0.id.isEmpty && $0.id != Self.configurationID }),
               profiles.contains(where: { $0.id == editingProfileID }) else {
@@ -192,7 +202,7 @@ struct ProfileLibrary: Codable, Hashable {
             throw ProfileLibraryError.invalid("全局配置身份无效")
         }
         try result.validateReferences(allowEmptyGroups: true)
-        result.schemaVersion = result.mobileSubscriptions.isEmpty ? 3 : 4
+        result.schemaVersion = result.requiredSchemaVersion
         result.activeProfileID = Self.configurationID
         return result
     }

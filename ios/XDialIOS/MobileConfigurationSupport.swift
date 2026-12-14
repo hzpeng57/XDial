@@ -158,6 +158,7 @@ enum MobileConfigurationService {
 
     private static func removeCredentials(from line: inout Line) {
         line.anytlsPassword = ""
+        line.wgPrivateKey = nil
         line.anytlsServer = removingURLCredentials(line.anytlsServer)
         line.groupURL = ""
         line.nativeOptions = nil
@@ -222,7 +223,7 @@ enum MobileConfigurationService {
         }
     }
 
-    static func validate(_ profile: Profile) throws {
+    static func validate(_ profile: Profile, acceptsMacOnlyLines: Bool = false) throws {
         try validateIDs(profile.lines.map(\.id), kind: "line")
         try validateIDs(profile.ruleSets.map(\.id), kind: "rule")
         try validateIDs(profile.scenarios.map(\.id), kind: "scenario")
@@ -231,8 +232,13 @@ enum MobileConfigurationService {
         let supportedLineTypes: Set<String> = [
             "direct", "vpn", "trojan", "shadowsocks", "ss", "vmess", "tailscale", "selector", "urltest", "anytls",
         ]
-        let allLines = profile.lines + profile.subscriptions.flatMap(\.lines)
-        if let unsupported = allLines.first(where: { !supportedLineTypes.contains($0.type) }) {
+        if let unsupported = profile.lines.first(where: {
+            !supportedLineTypes.contains($0.type) && !(acceptsMacOnlyLines && $0.type == "wireguard")
+        }) {
+            throw MobileConfigurationError.unsupportedLineType(unsupported.type)
+        }
+        if let unsupported = profile.subscriptions.lazy.flatMap(\.lines)
+            .first(where: { !supportedLineTypes.contains($0.type) }) {
             throw MobileConfigurationError.unsupportedLineType(unsupported.type)
         }
         for subscription in profile.subscriptions {
@@ -548,6 +554,7 @@ enum MobileDiagnosticsService {
                 line.ssServer, line.ssPassword,
                 line.vmessServer, line.vmessUUID,
                 line.tailscaleExitNode, line.anytlsServer, line.anytlsPassword, line.anytlsSNI, line.groupURL,
+                line.wgPrivateKey ?? "",
             ] where !value.isEmpty {
                 values.insert(value)
             }

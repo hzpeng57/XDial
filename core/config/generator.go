@@ -351,6 +351,12 @@ func compileTransparentProxyAddressFamilyPolicy(
 				lineID,
 			)
 		}
+		if line := profile.FindLine(lineID); line != nil && line.Type == LineTypeWireGuard && len(line.WGAddresses) == 1 {
+			if strategy == "ipv6_only" {
+				return policy, fmt.Errorf("IPv4-only WireGuard Line has no measured IPv4 capability")
+			}
+			strategy = "ipv4_only"
+		}
 		policy.strategiesByLineID[lineID] = strategy
 	}
 	return policy, nil
@@ -516,6 +522,20 @@ func generateSingBox(
 		if !activeLineIDs[line.ID] || !line.Enabled || line.Type == LineTypeDirect || line.Type == LineTypeVPN || line.Type == LineTypeTailscale {
 			continue
 		}
+		if line.Type == LineTypeWireGuard {
+			if transparentIngress != nil && transparentIngress.androidResource {
+				return nil, fmt.Errorf("WireGuard resource acquisition: %w", ErrAndroidAcquisitionProtocolNeedsLease)
+			}
+			if !platform.isTransparentProxy() || transparentIngress.nativeFlow {
+				return nil, fmt.Errorf("active WireGuard lines require macOS Transparent Proxy")
+			}
+			endpoint, err := BuildWireGuardEndpoint(&line)
+			if err != nil {
+				return nil, err
+			}
+			endpoints = append(endpoints, endpoint)
+			continue
+		}
 		ob := buildProxyOutbound(&line)
 		if ob == nil {
 			// inspectScenarioReferences 使用同一能力判据，正常情况下会更早返回错误。
@@ -529,7 +549,6 @@ func generateSingBox(
 		}
 		outbounds = append(outbounds, ob)
 	}
-
 	// 订阅 outbound：节点 + 策略组（或默认 urltest/selector）
 	subTagMap := make(map[string]string)
 	subGroupTagMap := make(map[string]map[string]string) // subID -> groupName -> tag
@@ -1641,6 +1660,25 @@ func buildTransparentProxyDNS(
 		TransparentNativeDNSTag: true,
 		desktopPublicDNSTag:     needsProxyEndpointBootstrap,
 	}
+	for i := range profile.Lines {
+		line := &profile.Lines[i]
+		if line.Type != LineTypeWireGuard || !line.Enabled {
+			continue
+		}
+		outTag := resolveOutboundTag(line)
+		if !validTags[outTag] {
+			continue
+		}
+		tag := TransparentWireGuardDNSTag(outTag)
+		resolver := map[string]interface{}{
+			"type": WireGuardDNSTransportType, "tag": tag, "detour": outTag, "servers": line.WGDNS,
+		}
+		if strategy := addressFamily.strategy(line.ID); strategy != "" {
+			resolver["strategy"] = strategy
+		}
+		servers = append(servers, resolver)
+		seenResolver[tag] = true
+	}
 	// 运行期快照归属必须先于 Scenario 中的普通 DNS 分域求值。
 	// 这里只安装空的纯内存 hosts transport 与静态 preferred_by
 	// 规则；精确记录和 owned suffix 由 Provider 在 sing-box instance
@@ -2247,7 +2285,7 @@ func markLineOwnedFlowAddressCorrection(
 		switch server["type"] {
 		case "xdial-anyconnect":
 			lineOwned[tag] = true
-		case "https":
+		case "https", WireGuardDNSTransportType:
 			if detour, _ := server["detour"].(string); detour != "" && detour != "direct" {
 				lineOwned[tag] = true
 			}
@@ -2689,6 +2727,8 @@ func resolveOutboundTag(line *Line) string {
 		return "vpn"
 	case LineTypeTailscale:
 		return tailscaleEndpointTag(line)
+	case LineTypeWireGuard:
+		return "wg-" + line.ID
 	default:
 		return "proxy-" + line.ID
 	}

@@ -92,6 +92,9 @@ func validateGroupReferences(profile *Profile, line *Line, requireUsable bool, a
 			if item.Type == LineTypeVPN || item.Type == LineTypeTailscale {
 				return fmt.Errorf("AnyConnect and Tailscale must be bound directly to a Scenario")
 			}
+			if item.Type == LineTypeWireGuard {
+				return fmt.Errorf("WireGuard must be bound directly to a Scenario")
+			}
 			if requireUsable && !lineHasUsableOutbound(item) {
 				return fmt.Errorf("line group contains an invalid outbound")
 			}
@@ -350,6 +353,9 @@ func groupContainsDirect(profile *Profile, id string, seen map[string]bool) bool
 func ValidateNativeLineOptions(line *Line) error {
 	if len(line.NativeOptions) == 0 {
 		return nil
+	}
+	if line.Type == LineTypeWireGuard {
+		return fmt.Errorf("native_options: WireGuard does not support outbound options")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(line.NativeOptions, &fields) != nil || fields == nil {

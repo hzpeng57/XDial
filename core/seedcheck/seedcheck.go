@@ -640,11 +640,12 @@ func sorted(values []string) []string {
 	return out
 }
 
-// withoutSecrets clears the user's account fields before a line is serialized,
+// withoutSecrets clears credentials before a line is serialized,
 // so credentials never reach a fingerprint that the tool prints or compares.
 func withoutSecrets(line config.Line) config.Line {
 	line.VPNUsername, line.VPNPassword, line.TrojanPassword, line.SSPass = "", "", "", ""
 	line.VMessUUID, line.AnyTLSPassword, line.TailscaleAuthKey = "", "", ""
+	line.WGPrivateKey = ""
 	return line
 }
 

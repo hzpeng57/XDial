@@ -189,6 +189,9 @@ func inspectScenarioReferences(profile *Profile, scenario *Scenario) ([]ProfileW
 						ruleSet.FetchLineID,
 					)
 				}
+				if fetchLine.Type == LineTypeWireGuard {
+					return nil, fmt.Errorf("WireGuard cannot download RuleSets through an independent session")
+				}
 				if !fetchLine.Enabled || !lineHasUsableOutbound(fetchLine) {
 					return nil, fmt.Errorf(
 						"scenario %q updates rule set %q through unavailable line %q",
@@ -324,7 +327,7 @@ func inspectScenarioReferences(profile *Profile, scenario *Scenario) ([]ProfileW
 		)
 	}
 
-	return warnings, nil
+	return warnings, validateActiveWireGuardPeers(profile, active)
 }
 
 func validateApplicationRuleSet(ruleSet *RuleSet) error {
@@ -375,6 +378,9 @@ func lineHasUsableOutbound(line *Line) bool {
 	switch line.Type {
 	case LineTypeDirect, LineTypeVPN, LineTypeTailscale:
 		return true
+	case LineTypeWireGuard:
+		_, err := BuildWireGuardEndpoint(line)
+		return err == nil
 	default:
 		return buildProxyOutbound(line) != nil
 	}

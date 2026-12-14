@@ -13,6 +13,7 @@ func ImportSubscriptionProfile(namespace string, lines []Line, groups []ProxyGro
 	profile := &Profile{ID: namespace, Lines: []Line{{ID: "direct", Name: "直连", Type: LineTypeDirect, Enabled: true}}}
 	tags := map[string]string{"DIRECT": "direct"}
 	var members []string
+	var hasWireGuard bool
 	var disabledAnyTLSTFO int
 	for index, original := range lines {
 		line := original
@@ -40,6 +41,7 @@ func ImportSubscriptionProfile(namespace string, lines []Line, groups []ProxyGro
 		tags[line.Name] = line.ID
 		profile.Lines = append(profile.Lines, line)
 		members = append(members, line.ID)
+		hasWireGuard = hasWireGuard || line.Type == LineTypeWireGuard
 	}
 	if disabledAnyTLSTFO > 0 {
 		profile.ImportAdjustments = []ImportAdjustment{{Code: "anytls-tfo-disabled", Count: disabledAnyTLSTFO}}
@@ -53,7 +55,13 @@ func ImportSubscriptionProfile(namespace string, lines []Line, groups []ProxyGro
 		rules = nil
 	}
 	if len(groups) == 0 {
-		profile.Lines = append(profile.Lines, Line{ID: defaultID, Name: "订阅线路", Type: LineTypeSelector, Enabled: true, GroupMembers: members, GroupDefault: members[0]})
+		if hasWireGuard {
+			// WireGuard lines are direct Scenario targets. Explicit FINAL below
+			// still overrides this default for a policy import.
+			defaultID = members[0]
+		} else {
+			profile.Lines = append(profile.Lines, Line{ID: defaultID, Name: "订阅线路", Type: LineTypeSelector, Enabled: true, GroupMembers: members, GroupDefault: members[0]})
+		}
 	} else {
 		for _, group := range groups {
 			if tags[group.Name] != "" {

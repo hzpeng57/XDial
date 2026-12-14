@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1012,6 +1013,14 @@ func lineRuntimeIdentity(
 			ExitNode: line.TailscaleExitNode,
 			MagicDNS: line.TailscaleMagicDNS,
 		}
+	case config.LineTypeWireGuard:
+		endpoint, err := config.BuildWireGuardEndpoint(line)
+		if err != nil {
+			return "", err
+		}
+		delete(endpoint, "tag")
+		material.ProfileID = ""
+		material.Configuration = map[string]any{"endpoint": endpoint, "dns": line.WGDNS}
 	default:
 		return "", fmt.Errorf("unsupported Line type %q", line.Type)
 	}
@@ -1293,6 +1302,19 @@ func generatePacketTunnelConfigData(profile *config.Profile, basePath string, ge
 }
 
 func generatePacketTunnelConfigDataWithRefreshes(profile *config.Profile, basePath string, generate func(*config.Profile) ([]byte, error), fetchForRule func(*config.RuleSet) neRuleSetFetcher, fetch neRuleSetFetcher) ([]byte, []pendingNERuleSetRefresh, error) {
+	if slices.ContainsFunc(profile.Lines, func(line config.Line) bool { return line.Type == config.LineTypeWireGuard }) {
+		// Refuse traffic or fetch dependencies before reading the cache or
+		// invoking an independent RuleSet download for the Packet Tunnel.
+		plan, err := config.BuildConnectionPlan(profile)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, task := range plan.Tasks {
+			if task.Kind == config.ConnectionTaskLine && task.ResourceType == string(config.LineTypeWireGuard) {
+				return nil, nil, fmt.Errorf("active WireGuard lines require macOS Transparent Proxy")
+			}
+		}
+	}
 	ruleDir, err := prepareNERuleSetDirectory(basePath)
 	if err != nil {
 		return nil, nil, err

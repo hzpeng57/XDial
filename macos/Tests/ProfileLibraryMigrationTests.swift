@@ -330,7 +330,7 @@ final class ProfileLibraryMigrationTests: XCTestCase {
         var line = Line(id: "vpn", name: "VPN", type: "vpn")
         var saved = line
         for field in Line.credentialFields { saved[keyPath: field] = "user" }
-        line = line.keepingCredentials(of: saved)
+        line = try line.keepingCredentials(of: saved)
         for field in Line.credentialFields {
             XCTAssertEqual(line[keyPath: field], "user", "\(field) is editable and therefore kept")
         }

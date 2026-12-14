@@ -7,6 +7,7 @@ struct LineTargetPicker: View {
     @Binding var selection: String
     var label: String = "选择出口"
     var allowsSubscriptions = true
+    var allowsWireGuard = true
     @State private var presented = false
     @State private var query = ""
 
@@ -54,7 +55,8 @@ struct LineTargetPicker: View {
     @ViewBuilder
     private func choices(groups: Bool) -> some View {
         let lines = state.editingProfile.lines.filter {
-            $0.enabled && $0.isGroup == groups && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
+            $0.enabled && $0.isGroup == groups && (allowsWireGuard || $0.type != "wireguard")
+                && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
         }
         if !lines.isEmpty {
             Text(groups ? state.tr("线路组", "Line Groups") : state.tr("线路", "Lines"))

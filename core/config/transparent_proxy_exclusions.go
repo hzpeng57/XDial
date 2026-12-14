@@ -140,17 +140,8 @@ func ComputeTransparentProxyDirectExcludedNetworksWithRuleSetInfo(
 
 	validTags := map[string]bool{"direct": true}
 	for _, line := range profile.Lines {
-		if !activeLineIDs[line.ID] || !line.Enabled {
-			continue
-		}
-		if line.Type == LineTypeDirect || line.Type == LineTypeVPN || line.Type == LineTypeTailscale {
+		if activeLineIDs[line.ID] && line.Enabled && lineHasUsableOutbound(&line) {
 			validTags[resolveOutboundTag(&line)] = true
-			continue
-		}
-		if ob := buildProxyOutbound(&line); ob != nil {
-			if tag, _ := ob["tag"].(string); tag != "" {
-				validTags[tag] = true
-			}
 		}
 	}
 
